@@ -78,6 +78,32 @@ test("searches, keeps postings, and starts an application from one", async ({ pa
   await expect(page.getByRole("link", { name: "Open the application" })).toHaveAttribute("href", `/applications/${applicationId}`);
 });
 
+test("keeps Positions to the window, the list and the preview scrolling on their own", async ({ page }) => {
+  await resetData();
+  await page.goto("/jobs");
+  const form = page.getByRole("search", { name: "Search postings" });
+  await form.getByRole("button", { name: "Search" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Senior Product Designer, Payments" })).toBeVisible();
+
+  // The page doesn't scroll; the preview's long posting scrolls on its own.
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(0);
+  const preview = page.locator("main section[aria-labelledby]");
+  expect(await preview.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
+
+  // A tall header (the open search form) takes room from the columns instead of
+  // pushing them past the panel: nothing spills over the shell, and the page still doesn't scroll.
+  await page.getByRole("button", { name: "Edit search" }).click();
+  await expect(form).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(0);
+  expect(
+    await page.evaluate(() => {
+      const panel = document.querySelector("main")!.getBoundingClientRect();
+      const preview = document.querySelector("main section[aria-labelledby]")!.getBoundingClientRect();
+      return preview.bottom - panel.bottom;
+    }),
+  ).toBeLessThanOrEqual(0);
+});
+
 test("says when nothing was found", async ({ page }) => {
   // A search written in the URL only fills in the form.
   await page.goto("/jobs?q=nothing&where=Rotterdam&country=nl");

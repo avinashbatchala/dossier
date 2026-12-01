@@ -198,7 +198,7 @@ export function JobsScreen({
         {foundSearch && <FoundSearch search={foundSearch} />}
       </div>
       <LibraryBar filters={filters} searches={searches} counts={counts} countries={countries} archiveDays={archiveDays} profiles={profiles} />
-      <div className={cn("flex flex-1 flex-col motion-safe:transition-opacity lg:min-h-[360px]", pending && "opacity-60")} aria-busy={pending || undefined}>
+      <div className={cn("flex flex-1 flex-col motion-safe:transition-opacity lg:min-h-0", pending && "opacity-60")} aria-busy={pending || undefined}>
         <PostingResults
           // New filters start the list over; a refresh (a portal answering, More, Mark all as seen) only updates it.
           key={libraryHref(filters)}
