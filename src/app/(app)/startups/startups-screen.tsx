@@ -182,7 +182,7 @@ export function StartupsScreen({ filter, defaultPlace, list, lastRefresh, refres
           </div>
 
           <div className={listingSplit}>
-            <div className={listingList}>
+            <div className={listingList} tabIndex={0}>
               {list.startups.length === 0 ? (
                 <Empty filter={filter} defaultPlace={defaultPlace} />
               ) : (

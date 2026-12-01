@@ -211,7 +211,7 @@ export function AgentScreen({ view, tab = "drafts" }: { view: AgentView; tab?: A
       </div>
 
       <div className={listingSplit}>
-        <div className={listingList}>
+        <div className={listingList} tabIndex={0}>
           {shown.length === 0 ? (
             <p className="mx-5 my-4 rounded-card border border-line-card bg-card px-5 py-4 text-sm text-muted">
               {tab === "drafts"

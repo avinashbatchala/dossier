@@ -282,7 +282,7 @@ export function PostingResults(props: PostingResultsProps) {
         jobId ? <ScoreWatcher key={jobId} jobId={jobId} onChange={(job) => scoringChanged(key, job)} /> : null,
       )}
       {/* The 600 px list (E32-1), beside the preview on wide windows. */}
-      <div className={listingList}>
+      <div className={listingList} tabIndex={0}>
         <p className={cn("px-5 pt-3 pb-1 text-meta text-muted", visible.length === 0 && "hidden")}>{counted}</p>
         {archive && visible.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 px-5 py-2">
