@@ -70,8 +70,8 @@ export type ChatCall = {
   used: (tokens: TokenCount) => void;
 };
 
-/** What one chat call got back; `cutOff` when the model hit its token limit mid-answer. */
-export type ChatAnswer = { text: string; cutOff: boolean };
+/** What one chat call got back; `cutOff` when the model hit its token limit mid-answer, `thought` when the server says the model thought first. */
+export type ChatAnswer = { text: string; cutOff: boolean; thought?: boolean };
 
 /** SET-3 creativity as a sampling temperature. */
 const TEMPERATURES: Record<Creativity, number> = {

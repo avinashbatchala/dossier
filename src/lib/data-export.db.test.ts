@@ -57,6 +57,13 @@ describe("buildExport (E10-4)", () => {
     expect(ledgerly.documents[0].id).toBe((await prisma().document.findFirstOrThrow({ where: { applicationId: ledgerly.id, kind: ledgerly.documents[0].kind } })).id);
   });
 
+  it("gives a big database two minutes, not Prisma's five seconds (public #176)", async () => {
+    const transaction = vi.spyOn(prisma(), "$transaction");
+    await buildExport(prisma(), { now });
+    expect(transaction).toHaveBeenCalledWith(expect.any(Function), { timeout: 120_000, maxWait: 10_000 });
+    transaction.mockRestore();
+  });
+
   it("leaves the API key out unless asked, and then gives it in plain text", async () => {
     const without = await buildExport(prisma(), { now });
     expect(without).not.toHaveProperty("apiKey");

@@ -3,6 +3,7 @@ import "server-only";
 import { addableSkill, extractedSchema, matchSchema } from "@/lib/application-data";
 import { breakdownOf } from "@/lib/fit";
 import { prisma } from "@/lib/prisma";
+import { inBatches } from "@/lib/query-batches";
 import { firstProfileId, loadProfileSettings } from "@/lib/profiles";
 
 import { countDemand, skillKey, type Ask, type Demand, type DemandSource } from "./demand-count";
@@ -40,10 +41,12 @@ export async function loadDemand(profileId: string, now = new Date()): Promise<D
   const scores =
     postings.length === 0
       ? []
-      : await prisma.postingScore.findMany({
-          where: { profileId, updatedAt: { gte: since }, OR: postings.map(({ source, externalId }) => ({ source, externalId })) },
-          select: { source: true, externalId: true, breakdown: true, updatedAt: true },
-        });
+      : await inBatches(postings, (batch) =>
+          prisma.postingScore.findMany({
+            where: { profileId, updatedAt: { gte: since }, OR: batch.map(({ source, externalId }) => ({ source, externalId })) },
+            select: { source: true, externalId: true, breakdown: true, updatedAt: true },
+          }),
+        );
 
   const postingOf = new Map(postings.map((posting) => [`${posting.source}:${posting.externalId}`, posting]));
   const sources: (DemandSource & { at: Date })[] = [];

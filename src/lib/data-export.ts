@@ -661,8 +661,11 @@ export async function buildExport(
       installedPortals: installedPortals.map((portal) => ({ ...portal, origin: portal.origin as "file" | "link" | "catalog" })),
       notificationChannels: notificationChannels.map((channel) => ({ ...channel, events: channelEventsOf(channel.events) })),
     };
-  });
+  }, EXPORT_TRANSACTION);
 }
+
+/** A big database takes longer to read than Prisma's default five seconds (public #176), as for an import. */
+const EXPORT_TRANSACTION = { timeout: 120_000, maxWait: 10_000 };
 
 /** A channel's events column as on or off by name; anything else in it is left out. */
 function channelEventsOf(value: unknown): Record<string, boolean> {

@@ -148,4 +148,18 @@ describe("postingStates", () => {
   it("asks nothing for no results", async () => {
     expect(await postingStates([])).toEqual(new Map());
   });
+
+  it("reads the states of more postings than SQLite takes in one query (public 174)", async () => {
+    const many = Array.from({ length: 1500 }, (_, index) => ({ ...found, externalId: `job-${index + 1}`, url: `https://jobs.example/${index + 1}` }));
+    const last = many.at(-1)!;
+    await savePosting(found);
+    await dismissPosting(last);
+    await prisma().postingScore.create({ data: { source: last.source, externalId: last.externalId, profileId: TEST_PROFILE_ID, score: 70, reasons: [], redFlags: [], scoredWith: "score-posting@1" } });
+    await prisma().agentCandidate.create({ data: { source: last.source, externalId: last.externalId, title: last.title, company: last.company, url: last.url, score: 70, status: "SCORED", dedupeKey: "last" } });
+
+    const states = await postingStates(many);
+    expect(states.size).toBe(1500);
+    expect(states.get("JSEARCH:job-1")).toMatchObject({ saved: true });
+    expect(states.get(`JSEARCH:${last.externalId}`)).toMatchObject({ dismissed: true, score: { score: 70 }, agent: { status: "SCORED" } });
+  });
 });

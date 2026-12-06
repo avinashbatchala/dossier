@@ -57,8 +57,12 @@ export class LmStudioProvider extends OpenAICompatibleProvider {
   protected override async chat(call: ChatCall): Promise<ChatAnswer> {
     try {
       await this.ready(call.model, call.signal);
-      const thinking = this.reasoningEffort(call) === "none" ? 0 : THINKING_TOKENS;
-      return await super.chat({ ...call, maxTokens: call.maxTokens + thinking });
+      if (this.reasoningEffort(call) === "none") return await super.chat(call);
+      const answer = await super.chat({ ...call, maxTokens: call.maxTokens + THINKING_TOKENS });
+      // The thinking used up the room for the answer, and more wouldn't fit
+      // the context (public #182): once more, without thinking, as for reading.
+      if (!answer.cutOff || !answer.thought) return answer;
+      return await super.chat({ ...call, effort: "low" });
     } catch (error) {
       throw this.plainly(error, call.model);
     }

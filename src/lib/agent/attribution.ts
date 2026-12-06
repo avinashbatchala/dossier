@@ -3,6 +3,7 @@ import "server-only";
 import { postingKey, type FoundPosting } from "@/lib/job-search/search";
 import { postingStates } from "@/lib/postings";
 import { prisma } from "@/lib/prisma";
+import { inBatches } from "@/lib/query-batches";
 
 import { agentDedupeKey } from "./candidates";
 import { lockAgentSearches } from "./searches";
@@ -28,13 +29,17 @@ export async function attributeAgentCandidates(search: { id: string; name: strin
       return !state?.saved && !state?.dismissed && !state?.applicationId;
     });
     if (eligible.length === 0) return;
-    const candidates = await tx.agentCandidate.findMany({
-      where: {
-        status: { not: "DISMISSED" },
-        OR: [...eligible.map(({ source, externalId }) => ({ source, externalId })), { dedupeKey: { in: eligible.map(agentDedupeKey) } }],
-      },
-      select: { id: true, source: true, externalId: true, url: true },
-    });
+    const matched = await inBatches(eligible, (batch) =>
+      tx.agentCandidate.findMany({
+        where: {
+          status: { not: "DISMISSED" },
+          OR: [...batch.map(({ source, externalId }) => ({ source, externalId })), { dedupeKey: { in: batch.map(agentDedupeKey) } }],
+        },
+        select: { id: true, source: true, externalId: true, url: true },
+      }),
+    );
+    // A candidate found by one batch's ids and another's dedupe key comes once.
+    const candidates = [...new Map(matched.map((candidate) => [candidate.id, candidate])).values()];
     // A source alias may match a candidate whose original posting was kept
     // or dismissed in Find jobs. Check that reference too, not just the alias.
     const candidateStates = await postingStates(candidates, tx);
@@ -45,7 +50,7 @@ export async function attributeAgentCandidates(search: { id: string; name: strin
     // Ones linked already keep their first name: no skipDuplicates, which SQLite
     // doesn't have, but the lock above means nothing adds them meanwhile.
     const known = new Set(
-      (await tx.agentCandidateSearch.findMany({ where: { searchId: search.id, candidateId: { in: linked.map(({ id }) => id) } }, select: { candidateId: true } })).map(
+      (await inBatches(linked, (batch) => tx.agentCandidateSearch.findMany({ where: { searchId: search.id, candidateId: { in: batch.map(({ id }) => id) } }, select: { candidateId: true } }))).map(
         ({ candidateId }) => candidateId,
       ),
     );

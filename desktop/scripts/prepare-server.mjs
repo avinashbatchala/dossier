@@ -11,17 +11,17 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-const NODE_VERSION = "24.22.3";
+const NODE_VERSION = "24.23.0";
 const NODE_ABI = "137";
 const BETTER_SQLITE3_VERSION = "12.11.1";
 
 const DOWNLOADS = {
   linux: {
-    node: { url: `https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz`, sha256: "061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2" },
+    node: { url: `https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz`, sha256: "87245483164e626bcc267117435d5642609c53df37a26cc51d9545cc9956b49a" },
     sqlite: { sha256: "99c43785639d5d3690c396ba245ee680ac8b469a46b19233a3546f0eb7f8e312" },
   },
   win32: {
-    node: { url: `https://nodejs.org/dist/v${NODE_VERSION}/win-x64/node.exe`, sha256: "86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6" },
+    node: { url: `https://nodejs.org/dist/v${NODE_VERSION}/win-x64/node.exe`, sha256: "1a86b01b32f129527aaf4226c334a8f75a0d318fd021c9f05112f3b8bac08c25" },
     sqlite: { sha256: "4ee5e653174d6ddd301605d351798cdae2613da06c4f37ecdce263021fcf1255" },
   },
 };

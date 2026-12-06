@@ -29,8 +29,8 @@ async function failure(promise: Promise<unknown>): Promise<AiError> {
 }
 
 const ollamaChat = (content: string) => json({ model: "qwen2.5:3b", message: { role: "assistant", content }, done: true });
-const openaiChat = (content: string) =>
-  json({ id: "c1", object: "chat.completion", created: 0, model: "gpt", choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }] });
+const openaiChat = (content: string, finish_reason = "stop") =>
+  json({ id: "c1", object: "chat.completion", created: 0, model: "gpt", choices: [{ index: 0, message: { role: "assistant", content }, finish_reason }] });
 const thinkingChat = (content: string, finish_reason = "stop") =>
   json({
     id: "c1",
@@ -572,7 +572,28 @@ describe("LmStudioProvider", () => {
     const requests = stubFetch(({ url }) => (url.pathname === "/api/v1/models" ? json({ models }) : thinkingChat("", "length")));
     expect(await failure(make("thinker").complete({ ...ask, schema: Person }))).toMatchObject({ kind: "cut-off" });
     const chats = requests.filter((request) => request.url.pathname === "/v1/chat/completions");
-    expect(chats.map((request) => (request.body as { max_tokens: number }).max_tokens)).toEqual([8192]);
+    expect(chats.map((request) => (request.body as { max_tokens: number }).max_tokens)).toEqual([8192, 4096]);
+  });
+
+  it("asks once more without thinking when the thinking left the answer no room (public #182)", async () => {
+    const models = [llm("thinker", 131_072, [{ id: "thinker", config: { context_length: 16_384 } }])];
+    const requests = stubFetch(({ url, body }) =>
+      url.pathname === "/api/v1/models"
+        ? json({ models })
+        : (body as { reasoning_effort?: string }).reasoning_effort === "none"
+          ? openaiChat('{"name":"Jane","years":9}')
+          : thinkingChat("", "length"),
+    );
+    expect(await make("thinker").complete({ ...ask, schema: Person })).toEqual({ name: "Jane", years: 9 });
+    const chats = requests.filter((request) => request.url.pathname === "/v1/chat/completions").map((request) => request.body);
+    expect(chats).toEqual([expect.not.objectContaining({ reasoning_effort: expect.anything() }), expect.objectContaining({ reasoning_effort: "none", max_tokens: 4096 })]);
+  });
+
+  it("doesn't ask again when an answer without thinking was cut off", async () => {
+    const models = [llm("plain", 131_072, [{ id: "plain", config: { context_length: 16_384 } }])];
+    const requests = stubFetch(({ url }) => (url.pathname === "/api/v1/models" ? json({ models }) : openaiChat("{", "length")));
+    expect(await failure(make("plain").complete({ ...ask, schema: Person }))).toMatchObject({ kind: "cut-off" });
+    expect(requests.filter((request) => request.url.pathname === "/v1/chat/completions")).toHaveLength(1);
   });
 
   it("lists chat models only, and sends the token to both APIs", async () => {

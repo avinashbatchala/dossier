@@ -21,6 +21,7 @@ import { byBestFit, coverageOf, coversLine, passes } from "@/lib/posting-coverag
 import { saveScore } from "@/lib/posting-scores";
 import { postingStates } from "@/lib/postings";
 import { prisma } from "@/lib/prisma";
+import { inBatches } from "@/lib/query-batches";
 import { levelsProblem, listProfiles, profileIdOr, type LevelsProblem } from "@/lib/profiles";
 import { breakdownOf, type PostingFit } from "@/lib/fit";
 import { loadPostingScorer, loadScoringProfile, scoringProblem } from "@/lib/scoring";
@@ -133,10 +134,12 @@ async function newPostings(postings: readonly FoundPosting[]): Promise<FoundPost
   });
   const keys = unseen.map(agentDedupeKey);
   // A posting a run skipped (E32-5) isn't seen yet: a later run can still score it.
-  const known = await prisma.agentCandidate.findMany({
-    where: { skipReason: null, OR: [...unseen.map(({ source, externalId }) => ({ source, externalId })), { dedupeKey: { in: keys } }] },
-    select: { source: true, externalId: true, dedupeKey: true },
-  });
+  const known = await inBatches(unseen, (batch) =>
+    prisma.agentCandidate.findMany({
+      where: { skipReason: null, OR: [...batch.map(({ source, externalId }) => ({ source, externalId })), { dedupeKey: { in: batch.map(agentDedupeKey) } }] },
+      select: { source: true, externalId: true, dedupeKey: true },
+    }),
+  );
   const seen = new Set(known.flatMap((candidate) => [postingKey(candidate), candidate.dedupeKey]));
   // The same job twice in one page counts once too.
   return unseen.filter((posting, index) => {
@@ -350,7 +353,7 @@ async function evaluateAgentPostings(
   // Scores kept before, per profile (E25-5): they cost nothing again.
   const scoreKey = (posting: Pick<FoundPosting, "source" | "externalId">, profileId: string) => `${postingKey(posting)}|${profileId}`;
   const known = new Map(
-    (await prisma.postingScore.findMany({ where: { OR: fresh.map(({ source, externalId }) => ({ source, externalId })) } })).map((row) => [
+    (await inBatches(fresh, (batch) => prisma.postingScore.findMany({ where: { OR: batch.map(({ source, externalId }) => ({ source, externalId })) } }))).map((row) => [
       scoreKey(row, row.profileId),
       { data: { score: row.score, reasons: stringsOf(row.reasons), redFlags: stringsOf(row.redFlags), breakdown: breakdownOf(row.breakdown) }, scoredWith: row.scoredWith },
     ]),

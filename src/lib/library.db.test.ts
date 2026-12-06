@@ -39,6 +39,18 @@ beforeEach(() => resetDatabase(prisma()));
 afterAll(() => prisma().$disconnect());
 
 describe("the positions library (E22-5)", () => {
+  it("lists and counts about a thousand open postings, also on SQLite (public 174)", async () => {
+    const many = Array.from({ length: 1100 }, (_, index) => posting(`p${index}`));
+    await prisma().posting.createMany({ data: many.map(({ postedAt, ...found }) => ({ ...found, postedAt: postedAt ? new Date(postedAt) : null, lastFoundAt: now })) });
+    const application = await prisma().application.create({ data: { title: "Applied", postingUrl: "https://jobs.example/p1099" } });
+
+    expect(await countLibrary()).toEqual({ open: 1100, new: 1100, saved: 0, applied: 1, dismissed: 0, archived: 0 });
+    const { postings, total } = await listLibrary(DEFAULT_FILTERS, { now });
+    expect(total).toBe(1100);
+    expect(postings.length).toBeGreaterThan(0);
+    expect((await listLibrary({ ...DEFAULT_FILTERS, show: "applied" }, { now })).postings.map((shown) => shown.state.applicationId)).toEqual([application.id]);
+  });
+
   it("keeps each posting once, whichever search found it, new until it's seen", async () => {
     const first = await search();
     const second = await search({ keywords: "ux" });

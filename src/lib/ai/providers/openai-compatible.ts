@@ -123,10 +123,10 @@ export class OpenAICompatibleProvider extends BaseProvider {
     for (;;) {
       const json: JsonMode = promptSchemas.has(schemaKey) ? "prompt" : (guessed ?? known.json);
       try {
-        const { answer, reasoned } = await this.send(call, { ...known, json });
+        const answer = await this.send(call, { ...known, json });
         // The thinking used up the room for the answer: ask again with room
         // for both, and leave it from now on.
-        if (!answer.cutOff || !reasoned || known.thinks || this.thinkingRoom() === 0) return answer;
+        if (!answer.cutOff || !answer.thought || known.thinks || this.thinkingRoom() === 0) return answer;
         known = { ...known, thinks: true };
         quirks.set(key, known);
       } catch (error) {
@@ -191,7 +191,7 @@ export class OpenAICompatibleProvider extends BaseProvider {
   private async send(
     call: ChatCall,
     { noTemperature, maxCompletionTokens, noEffort, thinks, json }: Quirks,
-  ): Promise<{ answer: ChatAnswer; reasoned: boolean }> {
+  ): Promise<ChatAnswer> {
     const effort = noEffort ? undefined : this.reasoningEffort(call);
     const maxTokens = call.maxTokens + (thinks ? this.thinkingRoom() : 0);
     // Without schema support, the schema goes into the instructions instead.
@@ -220,10 +220,7 @@ export class OpenAICompatibleProvider extends BaseProvider {
     const choice = completion.choices[0];
     // Mistral says `model_length` when the context ran out instead.
     const finish: string | undefined = choice?.finish_reason;
-    return {
-      answer: { text: answerText(choice?.message?.content), cutOff: finish === "length" || finish === "model_length" },
-      reasoned: hasReasoning(completion),
-    };
+    return { text: answerText(choice?.message?.content), cutOff: finish === "length" || finish === "model_length", thought: hasReasoning(completion) };
   }
 
   protected async fetchModels(signal: AbortSignal): Promise<string[]> {
