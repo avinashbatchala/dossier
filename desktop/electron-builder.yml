@@ -13,6 +13,10 @@ afterPack: scripts/after-pack.mjs
 artifactName: Dossier-${version}-${os}-${arch}.${ext}
 # There's no auto-update: people download each new version from the release page.
 publish: null
+mac:
+  category: public.app-category.productivity
+  icon: assets/icon.png
+  target: [dmg]
 linux:
   category: Office
   # The window belongs to the menu entry the .deb installs, dossier-desktop.desktop.

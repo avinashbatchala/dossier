@@ -5,6 +5,15 @@ name: Desktop app
 # it for each version tag, once the image is tagged and the release made as a
 # draft. When it fails there, start it again by hand for that tag (Actions →
 # Desktop app → Run workflow), so a release can be finished without a new tag.
+#
+# macOS builds on its own runners, so that job runs first and this one waits for
+# it: a release is only published once it has every platform's download.
+#
+# macOS downloads are ad-hoc signed, so they need no Apple account: the app
+# launches, and Gatekeeper asks once (right-click → Open). To sign and notarize
+# them instead, add MAC_CSC_LINK (base64 of a Developer ID Application .p12) and
+# MAC_CSC_KEY_PASSWORD, plus APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and
+# APPLE_TEAM_ID.
 
 on:
   workflow_call:
@@ -30,6 +39,7 @@ concurrency:
 jobs:
   desktop:
     name: Desktop app
+    needs: [macos]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -84,7 +94,7 @@ jobs:
       # .deb, and Wine for the Windows installer, are in it.
       - name: Linux (AppImage and .deb)
         run: |
-          (cd desktop && yarn prepare-server --next build-input --seed build-input/desktop-seed.mjs --platform linux)
+          (cd desktop && yarn prepare-server --next build-input --seed build-input/desktop-seed.mjs --platform linux --arch x64)
           docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp/home -v "$PWD:/repo" -w /repo/desktop "$BUILDER" \
             sh -c 'mkdir -p /tmp/home && node node_modules/electron-builder/cli.js --linux --x64 --publish never'
 
@@ -94,15 +104,21 @@ jobs:
       # so this container runs without it.
       - name: Windows (installer)
         run: |
-          (cd desktop && yarn prepare-server --next build-input --seed build-input/desktop-seed.mjs --platform win32)
+          (cd desktop && yarn prepare-server --next build-input --seed build-input/desktop-seed.mjs --platform win32 --arch x64)
           docker run --rm --security-opt seccomp=unconfined -u "$(id -u):$(id -g)" -e HOME=/tmp/home -v "$PWD:/repo" -w /repo/desktop "$BUILDER" \
             sh -c 'mkdir -p /tmp/home && node node_modules/electron-builder/cli.js --win --x64 --publish never'
 
+      # The macOS job has already attached its .dmg files, so they come back for
+      # the checksums.
       - name: Checksums
         working-directory: desktop/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
+          gh release download "$TAG" --pattern 'Dossier-*.dmg' --dir . --clobber
           ls -l Dossier-*
-          sha256sum Dossier-*.AppImage Dossier-*.deb Dossier-*.exe > SHA256SUMS.txt
+          sha256sum Dossier-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Attach them, and publish the release
@@ -117,3 +133,104 @@ jobs:
       - name: Say what's left when it fails
         if: failure()
         run: echo "::error::The desktop app's downloads failed, so the release $TAG is still a draft and the update notice doesn't offer it yet. The image is released. Fix the build and start this workflow again for $TAG (Actions → Desktop app → Run workflow), or publish the draft from the Releases page without downloads."
+
+  # Apple silicon and Intel are separate bundles: the server and its Node inside
+  # each one are native to that architecture. This runs before the job above, so
+  # its .dmg files are there for the checksums and the release's first publish.
+  macos:
+    name: macOS (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    env:
+      TAG: ${{ inputs.tag }}
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      NEXT_TELEMETRY_DISABLED: "1"
+      CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+      CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - run: corepack enable
+
+      - name: The app's version is the release's
+        run: |
+          version="${TAG#v}"
+          for file in package.json desktop/package.json; do
+            actual=$(node -p "require('./$file').version")
+            [ "$actual" = "$version" ] || { echo "::error file=$file::$file says $actual, not $version."; exit 1; }
+          done
+
+      - run: yarn install --immutable
+      - run: yarn generate
+      - run: yarn build
+      - name: The database setup, as one file
+        run: |
+          node_modules/.bin/esbuild prisma/seed.ts --bundle --platform=node --format=esm --target=node24 \
+            --external:pg-native --external:better-sqlite3 --outfile=.next/desktop-seed.mjs \
+            --banner:js='import { createRequire } from "node:module"; const require = createRequire(import.meta.url);'
+      - name: Hand it to the desktop app
+        run: |
+          mkdir -p desktop/build-input
+          cp -R .next/standalone desktop/build-input/standalone
+          rm -f desktop/build-input/standalone/.env*
+          cp -R .next/static desktop/build-input/static
+          cp .next/desktop-seed.mjs desktop/build-input/desktop-seed.mjs
+
+      - run: yarn install --immutable
+        working-directory: desktop
+      - run: yarn build
+        working-directory: desktop
+
+      - name: The server and Node for macOS
+        working-directory: desktop
+        run: yarn prepare-server --next build-input --seed build-input/desktop-seed.mjs --platform darwin --arch ${{ matrix.arch }}
+
+      # Without MAC_CSC_LINK there's no Developer ID, so the app is signed ad-hoc
+      # ("-"): that's enough to launch on Apple silicon, but Gatekeeper still asks
+      # the first time. Hardened runtime goes off with it, because its library
+      # validation stops an ad-hoc signed app from loading Electron's frameworks
+      # (electron-builder warns about this). With a Developer ID, electron-builder
+      # signs and hardens as usual, and notarizes when the APPLE_* variables are set.
+      - name: Package
+        working-directory: desktop
+        run: |
+          args=(--mac --${{ matrix.arch }} --publish never)
+          if [ -z "$CSC_LINK" ]; then
+            # A repository secret that doesn't exist still defines the variable,
+            # as an empty string, and electron-builder then tries to import "" as
+            # a certificate ("<wrapped directory> not a file"). Unset it, and the
+            # APPLE_* variables with it, so the ad-hoc path is the one taken.
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+            echo "No MAC_CSC_LINK: signing ad-hoc, without hardened runtime or notarization."
+            args+=(-c.mac.identity=- -c.mac.hardenedRuntime=false)
+          fi
+          node node_modules/electron-builder/cli.js "${args[@]}"
+
+      - name: Attach it
+        working-directory: desktop/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$TAG" Dossier-*.dmg --clobber
+
+      - name: Say what's left when it fails
+        if: failure()
+        run: echo "::error::The macOS app's download failed, so the release $TAG is still a draft and the update notice doesn't offer it yet. Fix the build and start this workflow again for $TAG (Actions → Desktop app → Run workflow), or publish the draft from the Releases page without downloads."

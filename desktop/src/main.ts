@@ -1,7 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell, WebContentsView, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell, WebContentsView, type BrowserWindowConstructorOptions, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron";
 
 import { checkServer, parseAddress } from "./address";
 import { barColors, fallbackColors, READ_PAGE_COLORS, type BarColors } from "./bar-colors";
@@ -67,7 +67,9 @@ function paintBar(colors: BarColors) {
   if (!window) return;
   window.webContents.send("bar:colors", colors);
   window.setBackgroundColor(colors.background);
-  window.setTitleBarOverlay({ color: colors.background, symbolColor: colors.ink });
+  // Windows and Linux draw their window buttons through the overlay; macOS has
+  // its own traffic lights, which already take the bar's colour.
+  if (process.platform !== "darwin") window.setTitleBarOverlay({ color: colors.background, symbolColor: colors.ink });
 }
 
 /** Paints the bar like the page below it. What the page answers is only ever used as colours. */
@@ -363,6 +365,17 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+/**
+ * No title bar or menu row of the system's: the bar is the app's own, in the
+ * page's colours, with the system's window buttons drawn over it. Windows and
+ * Linux draw those buttons through the overlay; macOS draws its traffic lights,
+ * so it only needs to be told where on the bar to put them.
+ */
+function windowChrome(colors: BarColors): BrowserWindowConstructorOptions {
+  if (process.platform === "darwin") return { titleBarStyle: "hidden", trafficLightPosition: { x: 12, y: 10 } };
+  return { titleBarStyle: "hidden", titleBarOverlay: { color: colors.background, symbolColor: colors.ink, height: BAR_HEIGHT } };
+}
+
 function createWindow() {
   const colors = fallbackColors(nativeTheme.shouldUseDarkColors);
   const next = new BrowserWindow({
@@ -375,10 +388,7 @@ function createWindow() {
     icon: ICON,
     backgroundColor: colors.background,
     autoHideMenuBar: true,
-    // No title bar or menu row of the system's: the bar is the app's own, in
-    // the page's colours, with the system's window buttons drawn over it.
-    titleBarStyle: "hidden",
-    titleBarOverlay: { color: colors.background, symbolColor: colors.ink, height: BAR_HEIGHT },
+    ...windowChrome(colors),
     webPreferences: {
       preload: path.join(__dirname, "bar-preload.js"),
       sandbox: true,

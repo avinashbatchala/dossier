@@ -315,9 +315,9 @@ The backend is the project's own service and isn't published with the app. `src/
 A production server asks `https://api.dossier.aien.me/v1`. A development server only asks while `DOSSIER_API_URL` is set, and then on every page, so a change shows without the wait: the first reload asks, and the next one shows it. To try it against a local copy of the backend, set that variable, for example in an untracked `compose.override.yml`. The variable isn't in `.env.example` or `compose.production.yml`, because nobody running the image needs it. `e2e/announcements.spec.ts` points it at the fake job sources.
 ## The desktop app
 
-`desktop/` is the app for Linux and Windows, built with Electron. One download, two modes, chosen on first launch: **On my server** opens the user's own Dossier in a window, and **On this computer** runs Dossier itself. There's no auto-update: people download each new version from the release page.
+`desktop/` is the app for Linux, Windows and macOS, built with Electron. One download, two modes, chosen on first launch: **On my server** opens the user's own Dossier in a window, and **On this computer** runs Dossier itself. There's no auto-update: people download each new version from the release page.
 
-It has its own `package.json` and `yarn.lock`, so the image doesn't carry Electron.
+It has its own `package.json` and `yarn.lock`, so the image doesn't carry Electron. macOS builds come in two architectures, Apple silicon and Intel, because the server and its Node are native to each: `prepare-server.mjs` takes `--arch`, and the `macos` job in `desktop.yml` builds one of each. They're ad-hoc signed unless the repository has a Developer ID (`MAC_CSC_LINK`), so Gatekeeper asks once; `after-pack.mjs` puts the server in `Dossier.app/Contents/Resources` before signing.
 
 The window has no title bar or menu row of the system's. `desktop/bar/` is the app's own top bar, with the system's window buttons drawn over it, and the page is a view below it, so no server version has to know about the bar. The bar takes its colours from the page's `body` (`bar-colors.ts`), read again when the page loads and when the `dossier_theme` cookie changes.
 
@@ -345,7 +345,7 @@ Put tests next to the code they cover. `*.test.ts` files run in Node (server cod
 They refuse to run against a database whose name doesn't end in `_test`, so your development data is never touched.
 With an SQLite `DATABASE_URL`, they run against the file next to it with `_test` added to its name (`file:/app/data/dev_test.db`).
 
-GitHub Actions (`.github/workflows/ci.yml`) runs lint, type-check and tests with coverage, with a Postgres service for the database tests (then runs those again on SQLite), on release branches (`release/1.12.0`), when one is pushed and on each push after that, and shows the coverage in the job summary. A newer push to the same branch cancels the run it replaces. Nothing else runs them: pull requests aren't checked, so run the checks yourself before you open one. The public repository has no release branches: `image.yml` runs the same jobs there after each merge or publish to `main`, before it builds the image. The coverage thresholds in `vitest.config.mts` ratchet: they sit a few points below the coverage when they were set, and CI fails if coverage drops below them. Raise them when you add tests.
+GitHub Actions (`.github/workflows/ci.yml`) runs lint, type-check and tests with coverage, with a Postgres service for the database tests (then runs those again on SQLite), on release branches (`release/1.12.0`), when one is pushed and on each push after that, and shows the coverage in the job summary. A newer push to the same branch cancels the run it replaces. It also runs on every push to `main`, through `checks.yml`. Pull requests aren't checked, so run the checks yourself before you open one. The coverage thresholds in `vitest.config.mts` ratchet: they sit a few points below the coverage when they were set, and CI fails if coverage drops below them. Raise them when you add tests.
 
 ### End-to-end tests
 
@@ -366,7 +366,7 @@ docker build -t dossier:local .
 DOSSIER_IMAGE=dossier:local DOSSIER_PORT=3300 docker compose -f compose.production.yml -p dossier-local up -d
 ```
 
-In the public repository, `image.yml` pushes an image for every commit on `main` to `ghcr.io/<owner>/<repository>:<sha>` (lower case), once the checks and the end-to-end tests pass. A version tag (`v1.0.0`) then tags that commit's image with the version and `latest`.
+In this fork, `image.yml` is gone: `checks.yml` runs the same jobs on every push to `main`, and nothing is published to a registry. A version tag (`v1.0.0`) goes straight to `release.yml`, which makes the release and builds the desktop downloads for Linux, Windows and macOS.
 
 ## The website
 

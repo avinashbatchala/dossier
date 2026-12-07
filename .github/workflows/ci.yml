@@ -6,7 +6,8 @@ on:
   push:
     branches: ["release/**"]
   # The public repository's image.yml (publish/overlay) runs these checks on
-  # each publish to its main before building the image.
+  # each publish to its main before building the image; this fork's checks.yml
+  # runs them on every push to main.
   workflow_call:
 
 permissions:
