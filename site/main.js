@@ -191,7 +191,13 @@ getJson(repo)
   .catch(() => {});
 
 // The desktop app's files in a release, by the names release.yml gives them.
-const DESKTOP_FILES = { windows: /-win-x64\.exe$/, deb: /-linux-amd64\.deb$/, appimage: /-linux-x86_64\.AppImage$/ };
+const DESKTOP_FILES = {
+  windows: /-win-x64\.exe$/,
+  deb: /-linux-amd64\.deb$/,
+  appimage: /-linux-x86_64\.AppImage$/,
+  "mac-arm64": /-mac-arm64\.dmg$/,
+  "mac-x64": /-mac-x64\.dmg$/,
+};
 
 /** "windows" or "linux" when the visitor is on one, as far as the browser says. */
 function desktopSystem() {
@@ -229,7 +235,7 @@ function offerDownloads(release) {
   note.replaceChildren(
     system === "windows" ? "Free. One click to install, nothing to set up. Also for " : "Free. A .deb for Ubuntu and Debian, nothing to set up. Also as ",
     other,
-    system === "windows" ? "." : ", and for Windows.",
+    system === "windows" ? ", and for macOS." : ", and for Windows and macOS.",
   );
 }
 

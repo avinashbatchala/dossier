@@ -1,0 +1,26 @@
+name: Checks
+
+# Lint, type-check and test on every push to main, before anything is released.
+# Pull requests aren't checked: run them yourself before merging (see
+# DEVELOPMENT.md → Tests and checks).
+#
+# This fork doesn't build the server image. What "On this computer" runs is built
+# into each desktop download, so there is no GHCR package to publish, and a
+# release never waits for one.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push stops the run it replaces.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks
+    uses: ./.github/workflows/ci.yml

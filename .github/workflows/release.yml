@@ -1,12 +1,14 @@
 name: Release
 
-# A version tag (v1.0.0) releases the image that image.yml built for that commit: it's
-# tagged with the version and "latest" on GHCR, and a GitHub release is made
-# with the tag's message as its notes. The desktop app's downloads for Linux
-# and Windows are built from the same commit and attached to it (desktop.yml).
-# The release stays a draft until they are: the update notice reads the latest
-# release, which skips drafts, so it never points anyone at a release without
-# them.
+# A version tag (v1.0.0) makes a GitHub release with the tag's message as its
+# notes, and the desktop app's downloads for Linux, Windows and macOS are built
+# from the same commit and attached to it (desktop.yml). The release stays a
+# draft until they are: the update notice reads the latest release, which skips
+# drafts, so it never points anyone at a release without them.
+#
+# This fork doesn't publish the server image the upstream release tags on GHCR:
+# it's the desktop app, and the server "On this computer" runs is built into each
+# download. That's also why a release here doesn't wait for one.
 
 on:
   push:
@@ -14,7 +16,6 @@ on:
 
 permissions:
   contents: write
-  packages: write
 
 concurrency:
   group: release
@@ -24,34 +25,8 @@ jobs:
   release:
     name: Release
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 30
     steps:
-      - name: Image name
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
-
-      - uses: docker/setup-buildx-action@v4
-
-      - uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      # image.yml builds it once the checks pass on main, which takes a while when
-      # the tag is pushed together with its commit.
-      - name: Wait for the commit's image
-        run: |
-          for attempt in $(seq 1 80); do
-            if docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA" > /dev/null 2>&1; then exit 0; fi
-            sleep 60
-          done
-          echo "::error::There's no image for $GITHUB_SHA on GHCR after 80 minutes. Check this commit's Image run, then re-run this workflow."
-          exit 1
-
-      # Both platforms (amd64 and arm64): the commit's tag is one for both.
-      - name: Tag it with the version
-        run: docker buildx imagetools create --tag "$IMAGE:$GITHUB_REF_NAME" --tag "$IMAGE:latest" "$IMAGE:$GITHUB_SHA"
-
       - name: Create the GitHub release, as a draft
         env:
           GH_TOKEN: ${{ github.token }}

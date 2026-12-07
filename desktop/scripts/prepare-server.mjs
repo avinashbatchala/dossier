@@ -1,8 +1,9 @@
 // Puts together what "On this computer" runs: the standalone Dossier server, its
-// database setup, and a Node binary, for one platform, in build-server/. Every
-// download is checked against a hash pinned here. Run after the app's own build:
+// database setup, and a Node binary, for one platform and architecture, in
+// build-server/. Every download is checked against a hash pinned here. Run after
+// the app's own build:
 //
-//   node scripts/prepare-server.mjs --next ../.next --seed ../.next/desktop-seed.mjs --platform win32
+//   node scripts/prepare-server.mjs --next ../.next --seed ../.next/desktop-seed.mjs --platform darwin --arch arm64
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -15,14 +16,24 @@ const NODE_VERSION = "24.23.0";
 const NODE_ABI = "137";
 const BETTER_SQLITE3_VERSION = "12.11.1";
 
+// Keyed by "<platform>-<arch>": macOS needs one bundle per architecture, since
+// the server and its Node are native to each.
 const DOWNLOADS = {
-  linux: {
+  "linux-x64": {
     node: { url: `https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz`, sha256: "87245483164e626bcc267117435d5642609c53df37a26cc51d9545cc9956b49a" },
     sqlite: { sha256: "99c43785639d5d3690c396ba245ee680ac8b469a46b19233a3546f0eb7f8e312" },
   },
-  win32: {
+  "win32-x64": {
     node: { url: `https://nodejs.org/dist/v${NODE_VERSION}/win-x64/node.exe`, sha256: "1a86b01b32f129527aaf4226c334a8f75a0d318fd021c9f05112f3b8bac08c25" },
     sqlite: { sha256: "4ee5e653174d6ddd301605d351798cdae2613da06c4f37ecdce263021fcf1255" },
+  },
+  "darwin-x64": {
+    node: { url: `https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-darwin-x64.tar.gz`, sha256: "fea7684ed898b204119a840a8283e7062eb61c5a185c1965996d2ebfc36ef666" },
+    sqlite: { sha256: "f9fe570a2ef7d6069196dd595f49bc8592574963dd1f249dcaa8878626773fc9" },
+  },
+  "darwin-arm64": {
+    node: { url: `https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-darwin-arm64.tar.gz`, sha256: "fceeebf57c1f4f18aa6aa92114e60e3a55fa8a31210fffac52a2886b24a957c6" },
+    sqlite: { sha256: "6eaefc8a9c088fea873365f7db2c0f89be6ea021ede62f6a71832f5130826a93" },
   },
 };
 
@@ -32,10 +43,12 @@ const { values } = parseArgs({
     next: { type: "string", default: path.join(desktop, "..", ".next") },
     seed: { type: "string", default: path.join(desktop, "..", ".next", "desktop-seed.mjs") },
     platform: { type: "string", default: process.platform },
+    arch: { type: "string", default: process.arch },
   },
 });
-const downloads = DOWNLOADS[values.platform];
-if (!downloads) throw new Error(`There's no desktop app for ${values.platform}.`);
+const target = `${values.platform}-${values.arch}`;
+const downloads = DOWNLOADS[target];
+if (!downloads) throw new Error(`There's no desktop app for ${target}.`);
 
 async function download(url, sha256) {
   const response = await fetch(url);
@@ -106,8 +119,8 @@ for (const entry of readdirSync(server)) {
 // Nothing uses sharp, which is only for next/image, and it's the other native package.
 for (const unused of ["node_modules/sharp", "node_modules/@img"]) rmSync(path.join(server, unused), { recursive: true, force: true });
 
-// The SQLite driver, for this platform.
-const sqliteAsset = `better-sqlite3-v${BETTER_SQLITE3_VERSION}-node-v${NODE_ABI}-${values.platform}-x64.tar.gz`;
+// The SQLite driver, for this platform and architecture.
+const sqliteAsset = `better-sqlite3-v${BETTER_SQLITE3_VERSION}-node-v${NODE_ABI}-${target}.tar.gz`;
 const sqliteArchive = path.join(scratch, sqliteAsset);
 writeFileSync(sqliteArchive, await download(`https://github.com/WiseLibs/better-sqlite3/releases/download/v${BETTER_SQLITE3_VERSION}/${sqliteAsset}`, downloads.sqlite.sha256));
 run("tar", ["-xzf", sqliteArchive, "-C", scratch]);
@@ -136,7 +149,7 @@ if (values.platform === "win32") {
 } else {
   const archive = path.join(scratch, "node.tar.gz");
   writeFileSync(archive, await download(downloads.node.url, downloads.node.sha256));
-  run("tar", ["-xzf", archive, "-C", scratch, "--strip-components=2", `node-v${NODE_VERSION}-linux-x64/bin/node`]);
+  run("tar", ["-xzf", archive, "-C", scratch, "--strip-components=2", `node-v${NODE_VERSION}-${target}/bin/node`]);
   cpSync(path.join(scratch, "node"), path.join(nodeFolder, "node"));
   chmodSync(path.join(nodeFolder, "node"), 0o755);
 }
@@ -148,4 +161,4 @@ for (const file of filesUnder(out)) {
   if (/^\.env/.test(path.basename(file))) throw new Error(`${file} must never ship: it can hold secrets.`);
   if (lstatSync(file).isSymbolicLink()) throw new Error(`${file} is a link, which an installer can't carry.`);
 }
-console.log(`Ready for ${values.platform}: ${out}`);
+console.log(`Ready for ${target}: ${out}`);
